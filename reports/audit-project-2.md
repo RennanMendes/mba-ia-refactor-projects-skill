@@ -30,9 +30,9 @@ Recommendation: Usar hash adequado com sal (bcrypt/scrypt, async), exigir senha 
 
 ### [HIGH] AP-05 Lógica de negócio em Controllers/Rotas
 File: src/AppManager.js:28-78, 80-129
-Description: Os handlers de rota contêm a regra de pagamento (cartão iniciado em "4" é PAID, senão DENIED, :46-48), criação implícita de usuário (:66-72), matrícula, pagamento, auditoria e o cálculo de receita do relatório (:108-110). O usuário é criado (:69) antes de o pagamento ser validado (:48), deixando usuário órfão quando o pagamento é recusado.
-Impact: Regra de negócio não reutilizável nem testável sem HTTP; ordem das operações gera inconsistência de dados.
-Recommendation: Mover para services (checkout/relatório) e deixar o controller só com entrada → serviço → resposta (playbook: PB-05).
+Description: Os handlers de rota contêm a regra de pagamento (cartão iniciado em "4" é PAID, senão DENIED, :46-48), criação implícita de usuário (:66-72), matrícula, pagamento, auditoria e o cálculo de receita do relatório (:108-110). O usuário é criado (:69) antes de o pagamento ser validado (:48), deixando usuário órfão quando o pagamento é recusado. A regra do checkout está incompleta: usuário → matrícula → pagamento → auditoria formam uma única operação, mas cada INSERT roda isolado em callbacks encadeados, sem transação. Se o pagamento falha, a resposta é 500 "Erro Pagamento" e a matrícula já gravada fica (:54-55); se a auditoria falha, o erro é ignorado e a resposta é 200 (:57-60).
+Impact: Regra de negócio não reutilizável nem testável sem HTTP. Um checkout com pagamento recusado deixa gravado um usuário sem matrícula, e uma falha no meio do checkout deixa matrícula sem pagamento (aluno com acesso sem ter pago), que o relatório financeiro passa a mostrar.
+Recommendation: Mover para services (checkout/relatório), validar o pagamento antes de qualquer escrita e deixar o controller só com entrada → serviço → resposta (playbook: PB-05). Executar usuário, matrícula, pagamento e auditoria em uma transação, com rollback em qualquer falha, sem que requisições concorrentes se misturem na mesma conexão (playbook: PB-13).
 
 ### [HIGH] AP-06 Estado global mutável e acoplamento sem injeção de dependência
 File: src/utils.js:9-15, 25; src/AppManager.js:7; src/app.js:8

@@ -45,6 +45,7 @@ No total são 8 problemas: 2 CRITICAL, 2 HIGH, 2 MEDIUM e 2 LOW.
 4. **Refatoração para agnosticismo de tecnologia.** A primeira versão tinha exemplos presos a linguagens específicas. Reescrevi o catálogo, o playbook e o `scan.sh` com sinais conceituais e pseudocódigo neutro. Depois de detectar a stack por evidência (manifesto, extensões, imports), a skill pesquisa as boas práticas e as APIs deprecated daquela linguagem e versão e monta um Stack Profile interno. Esse perfil alimenta a auditoria e a tradução dos padrões para a forma idiomática da stack. O que não tem fonte é marcado como "a verificar". A pesquisa usa só tecnologia, versão e tema, nunca dados do projeto.
 5. **Organização conforme a documentação.** O template do relatório saiu de `references/` e foi para `assets/`, já que é um arquivo usado na saída e não material de consulta.
 6. **Ajuste do formato de saída.** Nos testes, as Fases 1 e 2 imprimiam informação extra (Stack Profile, tabela de endpoints, seções de deprecated, plano de refatoração, perguntas antes da confirmação). Passei a tratar esse conteúdo como interno e a exigir a saída exatamente no formato esperado, sem seções adicionais. Decisões pendentes (ex.: migração de senhas) ficam para a Fase 3, registradas em "Deviations" e "Needs Human".
+7. **Resolver o impacto, não só mover o código (após feedback da revisão).** No projeto 1, o finding AP-05 apontava como impacto o cancelamento que só imprimia "Devolver estoque", mas a Fase 3 apenas levou essa mensagem para um service de notificação, e o estoque continuava sem voltar. Acrescentei ao AP-05 do catálogo os sinais de regra de negócio incompleta (efeito só anunciado em log, operação inversa que não desfaz, escritas sem transação), sem criar classificação nova, e o padrão **PB-13** no playbook (implementar o efeito anunciado em transação, sem aplicar duas vezes, e verificar pelo cenário do impacto). Também reforcei a Fase 3: cada finding vira um critério de aceite derivado do seu Impact, a validação exercita esse critério, e finding cujo impacto continua não pode ser marcado como resolvido nem contradito pelo README. Rodei a skill de novo no projeto 1 com essas regras. Aqui, o mesmo critério mostrou que o AP-05 apontava inconsistência de dados no checkout e o código continuava sem transação. O AP-05 passou a descrever esse impacto, que foi corrigido com o PB-13 e validado (ver Resultados).
 
 ### Estrutura final da skill
 
@@ -56,7 +57,7 @@ No total são 8 problemas: 2 CRITICAL, 2 HIGH, 2 MEDIUM e 2 LOW.
 │   ├── stack-research.md            # pesquisa de boas práticas da stack (Stack Profile)
 │   ├── anti-patterns-catalog.md     # AP-01..AP-16 com severidade e sinais
 │   ├── mvc-guidelines.md            # camadas, regra de dependência, estrutura-alvo
-│   └── refactoring-playbook.md      # PB-01..PB-12 antes/depois em pseudocódigo
+│   └── refactoring-playbook.md      # PB-01..PB-13 antes/depois em pseudocódigo
 ├── assets/
 │   └── report-template.md           # template do relatório da Fase 2
 └── scripts/
@@ -129,6 +130,7 @@ Mapeamento MVC: Model → `models/` (com `database/`), Controller → `controlle
 - `GET /api/admin/financial-report` e `DELETE /api/users/:id` agora exigem o header `x-admin-token`: 401 sem o token ou com token errado, 403 se `ADMIN_TOKEN` não estiver configurado.
 - Novo usuário sem `pwd` no checkout retorna 400 "Bad Request" (antes recebia a senha padrão `123456`). Usuário já existente continua sem precisar de senha.
 - Pagamento recusado não cria mais o usuário (antes ele era criado antes de validar o pagamento).
+- O checkout roda em uma transação: usuário, matrícula, pagamento e auditoria são gravados juntos ou nenhum é gravado. Antes, uma falha no pagamento deixava a matrícula gravada (500 "Erro Pagamento") e uma falha na auditoria era ignorada. Enquanto um checkout está em andamento, as demais consultas esperam ele terminar, para que requisições concorrentes não entrem na mesma transação.
 - Entradas inválidas que antes geravam exceção, 404 ou 200 (e-mail malformado, `card` que não é string, JSON malformado, `:id` não inteiro) agora retornam 400 "Bad Request".
 - Erros de banco retornam 500 "Erro interno" (antes mensagens como "Erro DB" ou "Erro Matrícula", falha silenciosa ou queda do processo).
 - A ordem dos alunos no relatório agora é determinística (por id da matrícula). No legado dependia da ordem de conclusão assíncrona.
@@ -140,9 +142,7 @@ Mapeamento MVC: Model → `models/` (com `database/`), Controller → `controlle
 - Rotacione a chave do gateway (`pk_l****`) e as demais credenciais expostas: elas continuam no histórico git dos commits anteriores.
 - Defina `ADMIN_TOKEN` e decida o modelo real de autenticação e autorização (hoje é um token compartilhado, não uma identidade por usuário).
 - `DELETE /api/users/:id` continua deixando matrículas e pagamentos órfãos (comportamento e mensagem preservados). Decida entre cascata e soft delete.
-- O checkout não usa transação: usuário, matrícula e pagamento podem ficar parciais se um insert falhar.
 - O projeto não tem suíte de testes automatizados.
-- O código refatorado ainda não foi commitado.
 
 ### Checklist de validação
 
@@ -209,6 +209,16 @@ Com `ADMIN_TOKEN` ausente, as duas rotas administrativas retornam 403. JSON malf
 O relatório financeiro ficou idêntico ao original: `Clean Architecture` com receita 997 e `Docker` com receita 994, mesmos alunos e valores pagos. A única diferença é a ordem dos alunos, que agora é fixa.
 
 O re-scan com `scan.sh` não deixou anti-patterns: os 4 candidatos restantes (nome de header, literal `0` em comparação, comentário e SQL estático) são falsos positivos e foram descartados lendo o código.
+
+Correção do impacto do AP-05 (checkout sem transação), feita depois do feedback da revisão. Primeiro, o app rodando de verdade repetiu as chamadas acima com o mesmo resultado (`enrollment_id` 2 e 3, 400/404 nos mesmos casos) e ainda recebeu 10 checkouts em paralelo, todos 200. O relatório financeiro fechou em 11 × 997 = 10967. Depois, os critérios de aceite tirados do Impact foram testados direto no service, com falhas simuladas:
+
+```
+✓ falha no pagamento não deixa usuário/matrícula  {"users":1,"enrollments":1,"payments":1} -> igual
+✓ falha na auditoria desfaz tudo                  {"users":1,"enrollments":1,"payments":1} -> igual
+✓ sucesso grava tudo                              {"msg":"Sucesso","enrollment_id":2} users 2, enrollments 2, payments 2
+✓ concorrência sem estado parcial                 20 checkouts paralelos, metade com falha: 10/10 gravados,
+                                                  0 matrículas sem pagamento, 0 usuários sem matrícula
+```
 
 Não há screenshots. A validação foi feita por logs e requisições HTTP.
 

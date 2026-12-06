@@ -40,7 +40,9 @@ async function buildApp(config) {
     const financialReportModel = new FinancialReportModel(db);
 
     const checkoutService = new CheckoutService({
-        userModel, courseModel, enrollmentModel, paymentModel, auditLogModel, passwordService, paymentGateway, logger
+        userModel, courseModel, enrollmentModel, paymentModel, auditLogModel, passwordService, paymentGateway,
+        transaction: fn => db.transaction(fn),
+        logger
     });
     const financialReportService = new FinancialReportService({ financialReportModel });
     const userService = new UserService({ userModel, logger });
