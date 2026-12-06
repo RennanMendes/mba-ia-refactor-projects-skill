@@ -46,6 +46,7 @@ No total são 10 problemas: 2 CRITICAL, 3 HIGH, 2 MEDIUM e 3 LOW.
 4. **Refatoração para agnosticismo de tecnologia.** A primeira versão tinha exemplos presos a linguagens específicas. Reescrevi o catálogo, o playbook e o `scan.sh` com sinais conceituais e pseudocódigo neutro. Depois de detectar a stack por evidência (manifesto, extensões, imports), a skill pesquisa as boas práticas e as APIs deprecated daquela linguagem e versão e monta um Stack Profile interno. Esse perfil alimenta a auditoria e a tradução dos padrões para a forma idiomática da stack. O que não tem fonte é marcado como "a verificar". A pesquisa usa só tecnologia, versão e tema, nunca dados do projeto.
 5. **Organização conforme a documentação.** O template do relatório saiu de `references/` e foi para `assets/`, já que é um arquivo usado na saída e não material de consulta.
 6. **Ajuste do formato de saída.** Nos testes, as Fases 1 e 2 imprimiam informação extra (Stack Profile, tabela de endpoints, seções de deprecated, plano de refatoração, perguntas antes da confirmação). Passei a tratar esse conteúdo como interno e a exigir a saída exatamente no formato esperado, sem seções adicionais. Decisões pendentes (ex.: migração de senhas) ficam para a Fase 3, registradas em "Deviations" e "Needs Human".
+7. **Resolver o impacto, não só mover o código (após feedback da revisão).** No projeto 1, o finding AP-05 apontava como impacto o cancelamento que só imprimia "Devolver estoque", mas a Fase 3 apenas levou essa mensagem para um service de notificação, e o estoque continuava sem voltar. Acrescentei ao AP-05 do catálogo os sinais de regra de negócio incompleta (efeito só anunciado em log, operação inversa que não desfaz, escritas sem transação), sem criar classificação nova, e o padrão **PB-13** no playbook (implementar o efeito anunciado em transação, sem aplicar duas vezes, e verificar pelo cenário do impacto). Também reforcei a Fase 3: cada finding vira um critério de aceite derivado do seu Impact, a validação exercita esse critério, e finding cujo impacto continua não pode ser marcado como resolvido nem contradito pelo README. Rodei a skill de novo no projeto 1 com essas regras.
 
 ### Estrutura final da skill
 
@@ -57,7 +58,7 @@ No total são 10 problemas: 2 CRITICAL, 3 HIGH, 2 MEDIUM e 3 LOW.
 │   ├── stack-research.md            # pesquisa de boas práticas da stack (Stack Profile)
 │   ├── anti-patterns-catalog.md     # AP-01..AP-16 com severidade e sinais
 │   ├── mvc-guidelines.md            # camadas, regra de dependência, estrutura-alvo
-│   └── refactoring-playbook.md      # PB-01..PB-12 antes/depois em pseudocódigo
+│   └── refactoring-playbook.md      # PB-01..PB-13 antes/depois em pseudocódigo
 ├── assets/
 │   └── report-template.md           # template do relatório da Fase 2
 └── scripts/
@@ -83,6 +84,8 @@ Relatório de auditoria (saída da Fase 2): [audit-project-1.md](../reports/audi
 | CRITICAL | HIGH | MEDIUM | LOW | Total |
 |---|---|---|---|---|
 | 6 | 3 | 4 | 3 | **16** |
+
+Em relação à primeira execução, o finding AP-05 passou a descrever de forma verificável a regra de cancelamento incompleta, a criação de pedido sem rollback e a checagem de estoque separada da baixa. A Fase 3 resolveu esse impacto com o PB-13.
 
 Nenhum finding AP-13 (API deprecated) foi encontrado. A pesquisa da stack ficou "partially verified" (3 fontes consultadas), e a lista de APIs removidas/deprecated do Flask 3.1 não apontou uso no código.
 
@@ -129,13 +132,17 @@ Mapeamento MVC: Model → `models/`, Controller → `controllers/` (com regras e
 - Mais validação, que muda alguns 500 para 400: tipos de preço e estoque, filtros `preco_min`/`preco_max` inválidos, itens de pedido sem `produto_id` ou com quantidade ≤ 0, corpos nulos em login e status. A atualização de produto passa a validar nome e categoria como a criação.
 - Efeito da correção de SQL Injection: o login com `' OR '1'='1` retorna 401 e a busca com esse termo retorna vazio.
 - `GET /pedidos` e `/pedidos/usuario/<id>` ordenam por id.
+- Cancelar um pedido (`PUT /pedidos/<id>/status` com `cancelado`) devolve ao estoque as quantidades dos itens, em uma transação e só uma vez (cancelar de novo não devolve de novo). Antes o estoque nunca voltava.
+- Um pedido cancelado não pode voltar para outro status: retorna 400 `"Pedido cancelado não pode mudar de status"`. Reabrir sem baixar o estoque de novo deixaria o estoque inconsistente.
+- A baixa de estoque na criação do pedido só acontece se ainda houver saldo. Se outro pedido consumir o estoque no meio, tudo é desfeito e a resposta é 400 `"Estoque insuficiente para ..."`, a mesma mensagem da validação.
+- `POST /usuarios` valida o formato do e-mail (400 `"Email inválido"`) e recusa e-mail já cadastrado (409 `"Email já cadastrado"`).
 
 ### Pendências que exigem decisão humana
 
 - Defina `SECRET_KEY` (e `ADMIN_TOKEN`, se quiser os endpoints admin) no ambiente. O valor antigo estava versionado: considere-o comprometido e rotacione.
 - Senhas de bancos existentes seguem em texto puro até o próximo login de cada usuário (migração lazy).
 - As demais rotas continuam sem autenticação (o login não emite token) e o CORS continua `*` por padrão.
-- Cancelar um pedido ainda não devolve estoque, só registra no log (igual ao original).
+- `faturamento_bruto` do relatório de vendas soma todos os pedidos, inclusive os cancelados (igual ao original). Não há evidência no código de qual era a regra pretendida; decida se cancelados devem sair do faturamento.
 - O projeto não tem suíte de testes automatizados.
 
 ### Checklist de validação
@@ -165,6 +172,7 @@ Mapeamento MVC: Model → `models/`, Controller → `controllers/` (com regras e
 - [x] Entry point claro
 - [x] Aplicação inicia sem erros
 - [x] Endpoints originais respondem corretamente (18/19; o 19º, /admin/query, foi removido de propósito)
+- [x] Impacto de cada finding verificado (o comportamento descrito no Impact não acontece mais)
 ```
 
 ### Logs da aplicação rodando após a refatoração
@@ -199,6 +207,26 @@ POST /admin/query                       -> 404  (removido)
 As diferenças em relação ao baseline são só as listadas em "Mudanças deliberadas de comportamento" (campos sensíveis removidos, SQL Injection bloqueada, endpoints admin protegidos ou removidos). O relatório de vendas (`faturamento_bruto 12089.88`, `desconto_aplicavel 1208.99`) e o total do pedido (`12089.88`) ficaram idênticos aos do original.
 
 Testes adicionais com o Flask test client: sem `SECRET_KEY` o app falha no boot com mensagem clara; usuário legado com senha em texto puro entra uma vez e é re-hasheado (`scrypt:`); JSON inválido, filtro de preço inválido e item de pedido inválido retornam 400; `/admin/reset-db` sem `ADMIN_TOKEN` configurado retorna 403.
+
+Segunda execução (após o feedback), com o app original e o refatorado rodando de verdade e as mesmas 30 chamadas nos dois: 28 iguais em status e formato, e as 2 diferenças são as deliberadas (`/health` sem `secret_key`/`debug`/`db_path`, login com `' OR '1'='1` → 401). O relatório de vendas continua idêntico ao original. Critérios de aceite derivados do Impact de cada finding:
+
+```
+✓ AP-05  cancelar devolve estoque             antes=(8, 30) criado=(5, 29) cancelado=(8, 30)
+✓ AP-05  cancelar de novo não devolve 2x      após 2º cancelamento=(8, 30)
+✓ AP-05  cancelado não reabre                 400 {'erro': 'Pedido cancelado não pode mudar de status'}
+✓ AP-05  falha não deixa escrita parcial      status=400 pedidos 2->2
+✓ AP-05  corrida de estoque bloqueada         400 Estoque insuficiente | pedidos 0 -> 0 | estoque intacto
+✓ AP-03  login com ' OR '1'='1 -> 401         401
+✓ AP-03  busca injetada retorna vazio         0
+✓ AP-04  listagem sem campo senha             ['criado_em', 'email', 'id', 'nome', 'tipo']
+✓ AP-04  admin sem token 401 / query removida 401 404
+✓ AP-04  reset-db com token -> 200            200
+✓ AP-08  health sem secret/debug/db_path      ['ambiente', 'counts', 'database', 'status', 'versao']
+✓ AP-08/11 erro sem detalhes internos         400 {"erro":"Dados inválidos"}
+✓ AP-10  entradas inválidas -> 400/409        [400, 400, 400, 400, 400, 400, 400, 409]
+```
+
+Os findings estruturais (AP-01, 05, 06, 07, 09, 12, 14, 15, 16) foram conferidos por re-scan e leitura do código.
 
 Não há screenshots. A validação foi feita por logs e requisições HTTP.
 

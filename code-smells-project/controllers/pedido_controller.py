@@ -27,6 +27,6 @@ class PedidoController:
 
     def atualizar_status(self, pedido_id):
         novo_status = validar_status_pedido(request.get_json(silent=True))
-        self._pedidos.atualizar_status(pedido_id, novo_status)
+        self._service.atualizar_status(pedido_id, novo_status)
         notificar_status_pedido(pedido_id, novo_status)
         return jsonify({"sucesso": True, "mensagem": "Status atualizado"}), 200

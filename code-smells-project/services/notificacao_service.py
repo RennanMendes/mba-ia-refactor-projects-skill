@@ -1,4 +1,8 @@
-"""Notificações (simuladas via log; ponto único para trocar por integração real)."""
+"""Notificações ao cliente (simuladas via log; ponto único para trocar por integração real).
+
+Só informa: os efeitos de negócio (ex.: devolução de estoque no cancelamento) acontecem em
+PedidoService antes desta chamada.
+"""
 import logging
 
 from config.constants import STATUS_APROVADO, STATUS_CANCELADO
@@ -16,4 +20,4 @@ def notificar_status_pedido(pedido_id, novo_status):
     if novo_status == STATUS_APROVADO:
         logger.info("NOTIFICAÇÃO: Pedido %s foi aprovado! Preparar envio.", pedido_id)
     if novo_status == STATUS_CANCELADO:
-        logger.info("NOTIFICAÇÃO: Pedido %s cancelado. Devolver estoque.", pedido_id)
+        logger.info("NOTIFICAÇÃO: Pedido %s cancelado. Estoque devolvido.", pedido_id)

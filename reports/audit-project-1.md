@@ -19,8 +19,8 @@ Recommendation: Usar placeholders `?` do sqlite3 com tupla de parâmetros em tod
 
 ### [CRITICAL] AP-04 Autenticação e segurança de dados quebradas (senhas)
 File: models.py:109-111, models.py:126-128, models.py:83, models.py:99; database.py:75-79
-Description: Senhas guardadas e comparadas em texto puro (seed `admin123`, `123456`...). `get_todos_usuarios` e `get_usuario_por_id` devolvem o campo `senha` ao cliente (GET /usuarios e /usuarios/<id>). Login não emite token/sessão.
-Impact: Vazamento de todas as senhas a qualquer chamador; comprometimento total das contas em caso de acesso ao banco.
+Description: Senhas guardadas e comparadas em texto puro (seed `admin123`, `123456`...). `get_todos_usuarios` e `get_usuario_por_id` devolvem o campo `senha` ao cliente (GET /usuarios e /usuarios/<id>).
+Impact: Qualquer chamador de GET /usuarios lê a senha de todos os usuários; quem acessar o arquivo do banco obtém as senhas em claro.
 Recommendation: Hash com sal (werkzeug `generate_password_hash`/`check_password_hash`), nunca devolver senha/hash nas respostas, migrar seeds (playbook: PB-04).
 
 ### [CRITICAL] AP-04 Operações administrativas/destrutivas sem autenticação
@@ -48,10 +48,10 @@ Impact: Impossível testar ou evoluir um domínio isoladamente; qualquer mudanç
 Recommendation: Separar por domínio em models/repositórios por entidade e mover regras para controllers/serviços (playbook: PB-01).
 
 ### [HIGH] AP-05 Lógica de negócio em Controllers/Rotas
-File: controllers.py:24-62, controllers.py:188-220, controllers.py:237-255, controllers.py:264-292
-Description: Controllers contêm validação de domínio e lista de categorias (52-54), orquestração de notificações simuladas por `print` (e-mail/SMS/push, 208-210), regras de status (242-250, com "Devolver estoque" apenas impresso, sem efetivar) e `health_check` que consulta o banco diretamente.
-Impact: Regra de negócio acoplada à camada HTTP, não reutilizável nem testável; regra de cancelamento incompleta.
-Recommendation: Mover regras para camada de serviço/controller de domínio e deixar rotas só com mapeamento e serialização (playbook: PB-05).
+File: controllers.py:24-62, controllers.py:188-220, controllers.py:237-255, controllers.py:264-292; models.py:133-169, models.py:275-283
+Description: Controllers contêm validação de domínio e lista de categorias (52-54), orquestração de notificações simuladas por `print` (e-mail/SMS/push, 208-210), regras de status (242-250) e `health_check` que consulta o banco diretamente. A regra de cancelamento está incompleta: ao mudar o status para `cancelado`, o handler só imprime "Pedido X cancelado. Devolver estoque." (controllers.py:249-250) e `atualizar_status_pedido` só grava o status (models.py:279-282), então o estoque baixado na criação (models.py:163-166) nunca volta. Não há guarda contra cancelar duas vezes nem contra reabrir um pedido cancelado. Em `criar_pedido`, o estoque é checado (139-145) separado da baixa (163-166), e as escritas de pedido, itens e estoque não têm rollback.
+Impact: Regras de produto, pedido e status só podem ser exercitadas por requisição HTTP. Após cancelar um pedido, o estoque continua reduzido (ex.: estoque 8 → pedido de 3 → cancelado → continua 5). Pedidos concorrentes podem vender além do estoque, e uma falha no meio da criação deixa pedido sem itens ou estoque baixado sem pedido.
+Recommendation: Mover regras para camada de serviço e deixar rotas só com mapeamento e serialização (playbook: PB-05). Implementar a devolução de estoque na transição para `cancelado`, em uma transação e uma única vez, bloquear a reabertura de pedido cancelado e baixar o estoque com guarda atômica e rollback (playbook: PB-13).
 
 ### [HIGH] AP-06 Estado global mutável e acoplamento sem injeção
 File: database.py:4-11, models.py:1, controllers.py:3
@@ -73,8 +73,8 @@ Recommendation: Buscar itens e nomes de produto com JOIN/IN e agrupar em memóri
 
 ### [MEDIUM] AP-10 Validação de entrada ausente ou inconsistente
 File: controllers.py:43-50, controllers.py:87-90, controllers.py:118-121, controllers.py:169-171, controllers.py:195-203, controllers.py:239-240, models.py:140-144, app.py:61-62
-Description: Tipos não são verificados (`preco < 0` com string gera TypeError → 500); `float(preco_min)` sem tratamento; atualização de produto não valida tamanho do nome nem categoria (divergente da criação); `login`, `atualizar_status_pedido` e `/admin/query` quebram se o corpo for nulo; itens do pedido sem validar `produto_id`/`quantidade` (KeyError, quantidade negativa); e-mail sem validação de formato nem unicidade.
-Impact: Erros 500 em vez de 400, dados inconsistentes, regras divergentes entre rotas.
+Description: Tipos não são verificados (`preco < 0` com string gera TypeError → 500); `float(preco_min)` sem tratamento; atualização de produto não valida tamanho do nome nem categoria (divergente da criação); `login`, `atualizar_status_pedido` e `/admin/query` quebram se o corpo for nulo; itens do pedido sem validar `produto_id`/`quantidade` (KeyError, quantidade negativa); e-mail sem validação de formato nem unicidade (controllers.py:154-158).
+Impact: Entradas malformadas retornam 500 em vez de 400; produtos com nome curto entram pela atualização; dois usuários podem ser cadastrados com o mesmo e-mail ou com e-mail inválido.
 Recommendation: Centralizar validação de entrada por recurso, com respostas 400 consistentes (playbook: PB-09).
 
 ### [MEDIUM] AP-11 Tratamento de erros espalhado e que vaza detalhes

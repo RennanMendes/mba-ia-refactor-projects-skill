@@ -3,7 +3,7 @@ name: refactor-arch
 description: Audita e refatora qualquer codebase backend para o padrão MVC, independente de linguagem ou framework. Detecta a stack, pesquisa as boas práticas e APIs obsoletas dessa stack e executa 3 fases (análise, auditoria com relatório e confirmação, refatoração com validação). Use quando o usuário pedir "/refactor-arch", "refatorar para MVC", "auditar arquitetura", "achar code smells", "anti-patterns", "analisar projeto legado" ou "melhorar a arquitetura desta API". Não use para features novas, bugs pontuais ou projetos de front-end.
 disable-model-invocation: true
 metadata:
-  version: 2.0.0
+  version: 2.1.0
 ---
 
 # refactor-arch: Auditoria e Refatoração Arquitetural para MVC
@@ -26,6 +26,7 @@ Esta skill **não contém conhecimento fixo de nenhuma linguagem ou framework**.
 8. **Privacidade na pesquisa**: consultas externas contêm **apenas nome e versão da tecnologia e o tema** (ex.: "<framework> <versão> deprecated APIs"). Nunca envie nome do projeto, domínio de negócio, trechos de código, caminhos ou segredos.
 9. **Saída enxuta e no formato exato**: as saídas das Fases 1 e 2 seguem **apenas** os formatos definidos aqui e no template. Todo o conhecimento intermediário (Stack Profile, baseline, fontes, plano) fica interno e só é impresso se o usuário pedir.
 10. **Conhecimento não verificado é marcado como tal**: se não conseguir confirmar uma prática ou deprecation em fonte, escreva "a verificar"; não afirme.
+11. **Resolver é eliminar o Impact, não mover o código.** Um finding só conta como resolvido na Fase 3 quando o **Impact** que a Fase 2 descreveu deixou de acontecer e isso foi verificado. Código transferido para outra camada (model, service, controller) com o mesmo comportamento defeituoso continua sendo um finding **aberto**.
 
 ## Referências (leia sob demanda, só quando a fase exigir)
 
@@ -33,10 +34,10 @@ Esta skill **não contém conhecimento fixo de nenhuma linguagem ou framework**.
 |---|---|---|
 | [project-analysis.md](references/project-analysis.md) | 1 | Método de detecção de linguagem, framework, banco, domínio e arquitetura |
 | [stack-research.md](references/stack-research.md) | 1 | Como pesquisar boas práticas da stack e montar o Stack Profile |
-| [anti-patterns-catalog.md](references/anti-patterns-catalog.md) | 2 | Catálogo AP-01..AP-16, sinais conceituais, severidade, detecção de APIs deprecated |
+| [anti-patterns-catalog.md](references/anti-patterns-catalog.md) | 2 | Catálogo AP-01..AP-16, sinais conceituais, severidade, detecção de APIs deprecated e de regras de negócio incompletas |
 | [assets/report-template.md](assets/report-template.md) | 2 | Template do relatório (asset de saída, não é conhecimento de referência) |
 | [mvc-guidelines.md](references/mvc-guidelines.md) | 3 | Camadas-alvo, responsabilidades, regras de dependência, adaptação à stack |
-| [refactoring-playbook.md](references/refactoring-playbook.md) | 3 | Transformações antes/depois (pseudocódigo) por anti-pattern |
+| [refactoring-playbook.md](references/refactoring-playbook.md) | 3 | Transformações antes/depois (pseudocódigo) por anti-pattern (PB-01..PB-13) |
 
 Script auxiliar (heurístico, **não é gate**): `bash ${CLAUDE_SKILL_DIR}/scripts/scan.sh [diretório] [arquivo-de-padrões-extra]` lista arquivos, linhas e candidatos `AP-XX|arquivo:linha|trecho` usando padrões neutros de linguagem; o arquivo opcional de padrões extras (gerado a partir do Stack Profile, ver stack-research.md) o torna específico da stack **sem alterar a skill**. Sem `bash`, faça o equivalente com Glob/Grep.
 
@@ -82,7 +83,8 @@ Leia [anti-patterns-catalog.md](references/anti-patterns-catalog.md) e [report-t
 
 1. Cruze **cada arquivo-fonte** contra o catálogo. Use os sinais conceituais, os candidatos do `scan.sh` (com padrões extras do Stack Profile, se gerou) e a leitura direta; **confirme cada achado lendo o trecho** e descarte falsos positivos.
 2. Inclua **APIs deprecated/obsoletas** (base: Stack Profile + versão usada) **como findings AP-13 dentro de "Findings"**, citando na Description o obsoleto, o substituto e a fonte (ou "a verificar"). Sem seção separada; se não houver, simplesmente não há finding AP-13.
-3. Classifique: CRITICAL, HIGH, MEDIUM, LOW (definições no catálogo). Agrupe ocorrências repetidas do mesmo problema em um finding.
+3. Classifique: CRITICAL, HIGH, MEDIUM, LOW (definições no catálogo). Agrupe ocorrências repetidas do mesmo problema em um finding. Se houver regra de negócio incompleta (sinais no AP-05 do catálogo), ela aparece **explicitamente** na Description e no Impact do finding, nunca só como menção genérica.
+   - Escreva cada **Impact** de forma **verificável** (o que acontece de errado, em que cenário). Ele será o critério de aceite do finding na Fase 3.
 4. Ordene **CRITICAL → LOW**. Para cada finding: título com ID, arquivo:linhas, descrição, impacto, recomendação (apontando o padrão do playbook).
 5. Imprima o relatório **exatamente** no formato do template: cabeçalho, Summary, Findings, Total e a pergunta de confirmação. **Nada além disso**: sem seções extras (APIs deprecated separadas, fontes, observações positivas, plano de refatoração), sem tabelas, sem perguntas ou comentários antes da confirmação.
 6. **PARE e peça confirmação**, com esta linha exata ao final:
@@ -103,6 +105,7 @@ Execute **somente após confirmação**. Leia [mvc-guidelines.md](references/mvc
 - Salve o relatório da Fase 2 em `reports/audit-<nome-do-projeto>.md` (crie `reports/`).
 - Se for repositório git, verifique a árvore de trabalho e sugira commit/branch de checkpoint. Não faça commit sem o usuário pedir.
 - Defina a estrutura-alvo usando as convenções do Stack Profile e liste o que será criado/movido.
+- **Matriz de resolução (interna)**: para cada finding, derive do seu **Impact** um **critério de aceite observável** e o modo de verificá-lo. Exemplos: AP-03 → "login com `' OR '1'='1` retorna 401"; AP-05 com regra incompleta → "estoque antes de criar pedido = estoque depois de cancelar; cancelar de novo não altera"; AP-10 → "entrada inválida retorna 400, não 500"; AP-09 → "uma consulta por relação, não por item". Toda afirmação da Description e do Impact (cada ocorrência listada) precisa estar coberta por algum critério.
 
 ### 3.2 Transformação (incremental, nesta ordem)
 1. **Config**: segredos e constantes fora do código (ambiente/arquivo de configuração externo); documente com um arquivo de exemplo sem valores reais.
@@ -113,6 +116,7 @@ Execute **somente após confirmação**. Leia [mvc-guidelines.md](references/mvc
 6. **Entry point / composition root**: monta dependências, registra rotas e middlewares.
 7. Substitua APIs deprecated e trate LOW por último.
 - Aplique o padrão do playbook de cada finding e rastreie finding → arquivo novo.
+- **Não basta mover**: ao extrair código de uma camada, corrija o defeito que o finding aponta. Regra anunciada e não executada (log/print/TODO de um efeito de negócio, operação inversa que não desfaz, escritas sem transação) é implementada com PB-13, não transferida.
 - Mantenha o app executável a cada etapa significativa; use a verificação de compilação/sintaxe do Stack Profile.
 - Atualize manifestos/scripts se o ponto de entrada mudar e **preserve o comando de execução original** sempre que possível.
 
@@ -120,9 +124,11 @@ Execute **somente após confirmação**. Leia [mvc-guidelines.md](references/mvc
 1. **Build/boot**: execute os comandos de build e execução do Stack Profile (ou do README/manifesto), em background com timeout; capture os logs. Falha → diagnostique e corrija; no máximo **3 tentativas** por problema, depois reporte como falha.
 2. **Endpoints**: exercite cada rota do baseline e compare status e formato. Use dados de seed; em rotas mutáveis use dados de teste sem destruir dados reais.
 3. **Testes existentes**: se o projeto tiver suíte, rode-a e compare com o estado anterior (falhas já existentes são "pre-existing").
-4. **Re-scan**: rode `scan.sh` e releia os trechos para confirmar que os anti-patterns tratados sumiram. Não afirme "zero anti-patterns" sem isso.
-5. Encerre os processos que você iniciou.
-6. Divergências: corrija ou liste em "Deviations" com justificativa.
+4. **Impacto por finding**: exercite o critério de aceite de **cada** finding da matriz de resolução (requisição HTTP, consulta ao banco antes/depois, leitura do código para findings estruturais). Finding cujo Impact ainda ocorre fica como `✗` em "Findings Resolved" e vai para "Not Done / Needs Human" com o motivo; nunca é listado como resolvido.
+5. **Re-scan**: rode `scan.sh` e releia os trechos para confirmar que os anti-patterns tratados sumiram. Não afirme "zero anti-patterns" sem isso.
+6. Encerre os processos que você iniciou.
+7. Divergências: corrija ou liste em "Deviations" com justificativa.
+8. **Coerência com a documentação**: se você escrever ou atualizar README/notas, nada ali pode contradizer o relatório (ex.: o relatório aponta um Impact e o README admite que ele continua). Se continua, o finding está aberto e aparece como tal.
 
 ### 3.4 Saída final
 
@@ -134,12 +140,13 @@ PHASE 3: REFACTORING COMPLETE
 <árvore de diretórios>
 
 ## Findings Resolved
-<ID do finding → como foi resolvido → arquivo(s)>
+<✓/✗ ID do finding → critério de aceite (do Impact) → como foi resolvido → arquivo(s) → evidência da verificação>
 
 ## Validation
   ✓/✗ Application builds/boots without errors
   ✓/✗ All endpoints respond correctly (<ok>/<total>)
   ✓/✗ Existing tests: <resultado ou "none">
+  ✓/✗ Finding impacts verified (<ok>/<total findings>)
   ✓/✗ Anti-patterns re-scanned: <N remaining, quais>
 
 ## Deviations
@@ -170,3 +177,4 @@ Use ✓ só para o que foi **de fato verificado**.
 - Finding sem arquivo:linha exato não entra no relatório; conhecimento não verificado vira "a verificar".
 - Contrato externo preservado; desvios declarados.
 - Sem build/boot e sem exercitar endpoints, não há "sucesso".
+- Finding resolvido = Impact eliminado e verificado; mover código não resolve nada sozinho.

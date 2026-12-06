@@ -4,7 +4,9 @@ Padrões de transformação em **pseudocódigo neutro de linguagem**. Cada um li
 
 Convenção do pseudocódigo: `route(METHOD, path, handler)`, `db.execute(sql, [params])`, `request.body`, `respond(status, data)`, `env("NAME")`, `raise Error(msg, status)`.
 
-Índice: PB-01 Separar camadas · PB-02 Config/segredos · PB-03 Consultas parametrizadas · PB-04 Segurança de auth/dados · PB-05 Extrair lógica do controller · PB-06 DI e fim do estado global · PB-07 Error handling central · PB-08 Resolver N+1 · PB-09 Validação de entrada · PB-10 Eliminar duplicação · PB-11 Substituir APIs deprecated · PB-12 Legibilidade
+Índice: PB-01 Separar camadas · PB-02 Config/segredos · PB-03 Consultas parametrizadas · PB-04 Segurança de auth/dados · PB-05 Extrair lógica do controller · PB-06 DI e fim do estado global · PB-07 Error handling central · PB-08 Resolver N+1 · PB-09 Validação de entrada · PB-10 Eliminar duplicação · PB-11 Substituir APIs deprecated · PB-12 Legibilidade · PB-13 Completar regra de negócio incompleta
+
+**Regra geral**: cada padrão só está aplicado quando o **Impact** do finding deixa de acontecer. Reorganizar código (mover para model/service/controller) é meio, não fim: se o comportamento defeituoso descrito no relatório continua, o finding continua aberto.
 
 ---
 
@@ -263,9 +265,52 @@ log.debug("order processed", order_id)
 
 ---
 
+## PB-13 Completar regra de negócio incompleta (AP-05)
+
+Mover o trecho para um service **não** resolve: o efeito anunciado precisa acontecer de fato, de forma atômica e idempotente.
+
+**Antes** (efeito só impresso; mover isto para `notification_service` mantém o bug)
+```pseudo
+function update_status(order_id, new_status):
+    db.execute("UPDATE orders SET status = ? WHERE id = ?", [new_status, order_id])
+    if new_status == "cancelled":
+        print("Order " + order_id + " cancelled. Return stock.")    // ninguém devolve nada
+```
+**Depois**
+```pseudo
+// service (regra explícita, testável sem HTTP)
+function update_status(order_id, new_status):
+    if new_status == STATUS_CANCELLED:
+        changed = order_model.cancel_and_restock(order_id)        // efeito real
+    else:
+        changed = order_model.update_status(order_id, new_status)
+    if changed: notifier.status_changed(order_id, new_status)     // só depois do commit
+
+// model (uma transação; guarda contra repetição)
+function cancel_and_restock(order_id):
+    transaction:
+        rows = db.execute("UPDATE orders SET status = ? WHERE id = ? AND status <> ?",
+                          [STATUS_CANCELLED, order_id, STATUS_CANCELLED])
+        if rows == 0: return false                                 // já cancelado ou inexistente
+        db.execute("UPDATE products SET stock = stock + (SELECT SUM(qty) FROM order_items
+                    WHERE order_id = ? AND product_id = products.id)
+                    WHERE id IN (SELECT product_id FROM order_items WHERE order_id = ?)",
+                   [order_id, order_id])
+    return true
+```
+**Passos**:
+1. **Descubra o efeito esperado** pela evidência do próprio projeto: a mensagem/log/TODO, o nome da função, a operação simétrica (o que o fluxo de ida altera, o de volta desfaz), a documentação. Não invente regra sem evidência.
+2. **Implemente na camada de regra** (controller/service) e a persistência no model; as escritas de uma mesma operação de negócio ficam em **uma transação**.
+3. **Idempotência e transições**: repetir a operação não pode aplicar o efeito duas vezes; transições que tornariam o estado inconsistente (ex.: reabrir pedido cancelado sem rebaixar estoque) são bloqueadas com erro de validação ou tratadas explicitamente. Registre em **Deviations** o que mudar no contrato.
+4. **Efeitos externos** (e-mail, pagamento) que não podem ser implementados de verdade ficam atrás de uma interface injetável, chamada **após** o commit; o efeito **interno** de dados (estoque, saldo, status) nunca fica simulado.
+5. **Verifique pelo impacto**: exercite o cenário do Impact do finding e confira o estado resultante (ex.: estoque antes → criar pedido → cancelar → estoque igual ao inicial; cancelar de novo → estoque inalterado).
+6. Se a regra for ambígua e não houver evidência suficiente, **não marque o finding como resolvido**: liste em "Not Done / Needs Human" com a pergunta objetiva a decidir.
+
+---
+
 ## Ordem recomendada de aplicação
 
-PB-02 → PB-03/PB-04 → PB-01 → PB-05/PB-06 → PB-09 → PB-07 → PB-08 → PB-10 → PB-11 → PB-12.
+PB-02 → PB-03/PB-04 → PB-01 → PB-05/PB-06 → PB-13 → PB-09 → PB-07 → PB-08 → PB-10 → PB-11 → PB-12.
 Segurança primeiro, estrutura depois, estilo por último.
 
 ## Verificação após cada padrão
@@ -273,3 +318,4 @@ Segurança primeiro, estrutura depois, estilo por último.
 - Compila/inicia segundo os comandos do Stack Profile?
 - As rotas afetadas respondem com o mesmo status e formato?
 - O sinal de detecção do anti-pattern sumiu no re-scan?
+- **O Impact do finding deixou de acontecer?** Reproduza o cenário descrito no Impact e confira o resultado. Código movido para outra camada com o mesmo comportamento defeituoso **não** conta como resolvido.

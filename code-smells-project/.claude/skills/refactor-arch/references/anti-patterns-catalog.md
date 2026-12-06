@@ -39,7 +39,13 @@ Em dúvida entre dois níveis, escolha o **mais alto** só se houver impacto dem
 
 ### AP-05 Lógica de negócio em Controllers/Rotas ("fat controller")
 - **Sinais**: handler de rota com cálculos, regras (desconto, estoque, status), vários condicionais de domínio, acesso direto ao banco, e dezenas de linhas.
-- **Corrige**: PB-05.
+- **Sinais de regra de negócio incompleta** (a regra existe no fluxo, mas não é executada por inteiro):
+  - efeito de negócio **só anunciado** em saída de debug, log, comentário, TODO/FIXME ou mensagem ("devolver estoque", "estornar pagamento") sem código que o efetive;
+  - **fluxo simétrico ausente**: uma operação altera estado e a operação inversa não desfaz (criar pedido baixa estoque, cancelar não devolve);
+  - transição de estado aceita sem os efeitos que o próprio código associa a ela, ou sem guarda contra repetição (cancelar duas vezes);
+  - várias escritas que formam **uma** operação de negócio sem transação, deixando estado parcial em caso de falha.
+- **Como reportar a regra incompleta**: no mesmo finding AP-05, diga na Description qual é o efeito esperado e de onde ele vem (mensagem, operação simétrica); no Impact, descreva o estado inconsistente de forma verificável (ex.: "após cancelar, o estoque continua reduzido"). Esse Impact é o critério de aceite da Fase 3.
+- **Corrige**: PB-05; a regra incompleta, PB-13 (mover o código para um service não corrige a regra).
 
 ### AP-06 Estado global mutável e acoplamento forte sem injeção de dependência
 - **Sinais**: variáveis globais/módulo-nível **mutáveis** (cache, contadores, conexão compartilhada); unidades que **criam** suas dependências internamente; dependências circulares; singletons ocultos que impedem substituir a dependência em testes.
@@ -106,6 +112,7 @@ Em dúvida entre dois níveis, escolha o **mais alto** só se houver impacto dem
 - [ ] Todas as consultas a dados (AP-03, AP-09)
 - [ ] Autenticação, senhas e dados expostos (AP-04)
 - [ ] Cada handler/rota (AP-05, AP-10, AP-11)
+- [ ] Efeitos de negócio anunciados × executados; operações inversas e transições de estado; transações (AP-05)
 - [ ] Estado global e criação de dependências (AP-06)
 - [ ] Tamanho e responsabilidades de cada unidade (AP-01, AP-07, AP-12)
 - [ ] Uso de APIs vs. lista do Stack Profile (AP-13)

@@ -13,6 +13,8 @@ class UsuarioService:
         self._usuarios = usuario_model
 
     def criar(self, nome, email, senha):
+        if self._usuarios.buscar_credenciais_por_email(email):
+            raise AppError("Email já cadastrado", 409)
         return self._usuarios.criar(nome, email, hash_senha(senha), TIPO_USUARIO_PADRAO)
 
     def autenticar(self, email, senha):

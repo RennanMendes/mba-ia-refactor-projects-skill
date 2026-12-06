@@ -79,6 +79,7 @@ AP-08 ::: debug *(=|:) *(true|1|on)\b|print_?stack|stack_?trace|traceback
 AP-11 ::: (catch|except|rescue).{0,40}(\{ *\}|: *pass\b)
 AP-14 ::: (==|!=|>=|<=|<|>|\*|/|%) *[0-9]+(\.[0-9]+)? *(\)|:|\{|then|&&|\|\||\band\b|\bor\b|$)
 AP-16 ::: \b(TODO|FIXME|HACK|XXX)\b
+AP-05 ::: (print|log|logger|console|echo|puts|warn|info|debug)[^a-z].{0,80}(devolv|estorn|reembols|restaur|reverter|return(ing)? stock|restock|refund|revert|rollback|reimburs)
 EOF
 
 if [ -n "$EXTRA" ] && [ -f "$EXTRA" ]; then
@@ -89,5 +90,5 @@ elif [ -n "$EXTRA" ]; then
 fi
 
 echo "== NOTE =="
-echo "Candidatos são pistas neutras de linguagem; confirme lendo o trecho. Sem heurística automática para AP-05/06/07/09/10/12/13/15: avalie lendo o código e usando o Stack Profile."
+echo "Candidatos são pistas neutras de linguagem; confirme lendo o trecho. AP-05 com verbo de efeito (devolver, estornar...) aponta regra de negócio só anunciada em log/saída; verifique se o efeito é executado e procure também operações inversas que não desfazem a de ida. Sem heurística automática para os demais casos de AP-05 e para AP-06/07/09/10/12/13/15: avalie lendo o código e usando o Stack Profile."
 exit 0

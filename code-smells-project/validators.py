@@ -1,4 +1,6 @@
 """Validação de entrada na borda (mensagens e status originais preservados)."""
+import re
+
 from config.constants import (
     CATEGORIA_PADRAO,
     CATEGORIAS_VALIDAS,
@@ -7,6 +9,8 @@ from config.constants import (
     STATUS_PEDIDO_VALIDOS,
 )
 from middlewares.error_handler import AppError
+
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _is_number(value):
@@ -84,6 +88,8 @@ def validar_novo_usuario(dados):
         raise AppError("Nome, email e senha são obrigatórios", 400)
     if not all(isinstance(v, str) for v in (nome, email, senha)):
         raise AppError("Nome, email e senha devem ser texto", 400)
+    if not EMAIL_REGEX.match(email):
+        raise AppError("Email inválido", 400)
     return {"nome": nome, "email": email, "senha": senha}
 
 

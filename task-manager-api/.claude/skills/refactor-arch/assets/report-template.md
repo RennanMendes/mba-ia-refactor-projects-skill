@@ -7,6 +7,7 @@ Use **exatamente** esta estrutura. Seções em inglês (padrão do output); cont
 - **Ordem dos findings: CRITICAL → HIGH → MEDIUM → LOW.** Dentro do mesmo nível, do mais impactante ao menos.
 - **Arquivo e linha exatos**: `caminho/arquivo:12` ou `:12-48`. Várias ocorrências do mesmo problema: um finding, com lista de locais (até 5, depois "+N ocorrências").
 - **Campos obrigatórios por finding**: título com ID do catálogo, File, Description, Impact, Recommendation (citando o padrão `PB-xx`).
+- **Impact verificável**: descreva a consequência concreta e o cenário em que ocorre (ex.: "após cancelar um pedido, o estoque continua reduzido"). Na Fase 3 o Impact é o critério de aceite do finding: ele só é resolvido quando o Impact deixa de acontecer.
 - **Mascare segredos**: `'minh****'`, nunca o valor completo.
 - **Contagens** do Summary devem bater com os findings listados.
 - **APIs deprecated** entram como findings `AP-13` na lista de Findings (obsoleto → substituto → fonte ou "a verificar" na Description). **Sem seção própria.**
@@ -32,7 +33,7 @@ CRITICAL: <n> | HIGH: <n> | MEDIUM: <n> | LOW: <n>
 ### [CRITICAL] <AP-xx Nome do anti-pattern>
 File: <arquivo>:<inicio>-<fim>
 Description: <o que foi encontrado, concreto, com o trecho relevante resumido>
-Impact: <consequência prática: segurança, teste, manutenção>
+Impact: <consequência prática e verificável: segurança, dados, teste, manutenção>
 Recommendation: <ação objetiva> (playbook: PB-xx)
 
 ### [CRITICAL] ...
