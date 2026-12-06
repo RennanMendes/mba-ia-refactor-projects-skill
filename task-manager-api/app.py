@@ -9,7 +9,6 @@ from config.settings import Settings, load_settings
 from database import db
 from middlewares.error_handler import register_error_handlers
 from routes import register_routes
-from services.notification_service import NotificationService
 
 
 def create_app(settings: Settings = None) -> Flask:
@@ -22,12 +21,6 @@ def create_app(settings: Settings = None) -> Flask:
     app = Flask(__name__)
     app.config.from_mapping(settings.flask_config())
     app.extensions['settings'] = settings
-    app.extensions['notification_service'] = NotificationService(
-        host=settings.email_host,
-        port=settings.email_port,
-        user=settings.email_user,
-        password=settings.email_password,
-    )
 
     CORS(app, origins=settings.cors_origins)
     db.init_app(app)

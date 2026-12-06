@@ -47,6 +47,7 @@ No total são 11 problemas: 2 CRITICAL, 2 HIGH, 3 MEDIUM e 4 LOW.
 4. **Refatoração para agnosticismo de tecnologia.** A primeira versão tinha exemplos presos a linguagens específicas. Reescrevi o catálogo, o playbook e o `scan.sh` com sinais conceituais e pseudocódigo neutro. Depois de detectar a stack por evidência (manifesto, extensões, imports), a skill pesquisa as boas práticas e as APIs deprecated daquela linguagem e versão e monta um Stack Profile interno. Esse perfil alimenta a auditoria e a tradução dos padrões para a forma idiomática da stack. O que não tem fonte é marcado como "a verificar". A pesquisa usa só tecnologia, versão e tema, nunca dados do projeto.
 5. **Organização conforme a documentação.** O template do relatório saiu de `references/` e foi para `assets/`, já que é um arquivo usado na saída e não material de consulta.
 6. **Ajuste do formato de saída.** Nos testes, as Fases 1 e 2 imprimiam informação extra (Stack Profile, tabela de endpoints, seções de deprecated, plano de refatoração, perguntas antes da confirmação). Passei a tratar esse conteúdo como interno e a exigir a saída exatamente no formato esperado, sem seções adicionais. Decisões pendentes (ex.: migração de senhas) ficam para a Fase 3, registradas em "Deviations" e "Needs Human".
+7. **Resolver o impacto, não só mover o código (após feedback da revisão).** No projeto 1, o finding AP-05 apontava como impacto o cancelamento que só imprimia "Devolver estoque", mas a Fase 3 apenas levou essa mensagem para um service de notificação, e o estoque continuava sem voltar. Acrescentei ao AP-05 do catálogo os sinais de regra de negócio incompleta (efeito só anunciado em log, operação inversa que não desfaz, escritas sem transação), sem criar classificação nova, e o padrão **PB-13** no playbook (implementar o efeito anunciado em transação, sem aplicar duas vezes, e verificar pelo cenário do impacto). Também reforcei a Fase 3: cada finding vira um critério de aceite derivado do seu Impact, a validação exercita esse critério, e finding cujo impacto continua não pode ser marcado como resolvido nem contradito pelo README. Rodei a skill de novo no projeto 1 com essas regras.
 
 ### Estrutura final da skill
 
@@ -58,7 +59,7 @@ No total são 11 problemas: 2 CRITICAL, 2 HIGH, 3 MEDIUM e 4 LOW.
 │   ├── stack-research.md            # pesquisa de boas práticas da stack (Stack Profile)
 │   ├── anti-patterns-catalog.md     # AP-01..AP-16 com severidade e sinais
 │   ├── mvc-guidelines.md            # camadas, regra de dependência, estrutura-alvo
-│   └── refactoring-playbook.md      # PB-01..PB-12 antes/depois em pseudocódigo
+│   └── refactoring-playbook.md      # PB-01..PB-13 antes/depois em pseudocódigo
 ├── assets/
 │   └── report-template.md           # template do relatório da Fase 2
 └── scripts/
@@ -127,7 +128,7 @@ task-manager-api/
 ├── controllers/            # task, user, category, report + common (erros de persistência)
 ├── routes/                 # task, user, category, report, health (só roteamento)
 ├── middlewares/            # error_handler.py (erros centralizados), auth.py (Bearer)
-├── services/               # auth_service (token assinado), notification_service
+├── services/               # auth_service (token assinado)
 └── utils/                  # helpers (utc_now), validators, errors (AppError)
 ```
 
@@ -147,13 +148,13 @@ Principais ganhos mensuráveis: `GET /tasks` passou de 1+2N consultas para 1, `G
 - Entradas que antes davam 500 agora dão 400: `priority` não numérica, `priority`/`user_id` inválidos na busca, tags que não sejam strings, corpo `null` em `PUT /categories`.
 - Validação nova: cor de categoria fora de `#rrggbb` ("Cor inválida"), nome vazio ou não string no PUT de usuário/categoria, `active` não booleano.
 - `marshmallow` e `requests` saíram do `requirements.txt` (não eram usados). Os 22 endpoints continuam existindo.
+- `services/notification_service.py` foi removido, junto com as variáveis `EMAIL_*`. Nenhuma rota o chamava, nem no original, então nenhuma resposta muda. Se a notificação por e-mail for necessária no futuro, ela deve entrar como funcionalidade nova, ligada a um evento (ex.: task atribuída).
 
 ### Pendências que exigem decisão humana
 
 - Defina `SECRET_KEY` (`cp .env.example .env`). Os valores antigos (`SECRET_KEY` e senha SMTP) estão no histórico do git: considere-os comprometidos e rotacione.
 - As demais rotas (GET, `POST`/`PUT` de tasks e categorias, cadastro anônimo de `user`) continuam abertas, como no original, para preservar o contrato. Avalie estender a autenticação. Clientes que usam `DELETE` e `PUT /users` precisam enviar o token.
 - Contas com MD5 só migram quando o usuário faz login. Planeje o fim do suporte ao MD5.
-- `NotificationService` está montado em `app.extensions`, mas nenhuma rota o aciona (igual ao original). O envio real de e-mail não foi testado.
 - Não foi validado em Python ≥ 3.12 (o local é 3.10). O CORS segue aberto por padrão (`CORS_ORIGINS=*`).
 - O projeto não tem suíte de testes automatizados.
 
@@ -265,7 +266,7 @@ python seed.py
 python app.py
 ```
 
-A aplicação sobe em `http://127.0.0.1:5000` (ajuste com `HOST`/`PORT`). O `seed.py` popula o banco SQLite (`instance/tasks.db`) com 3 usuários, 4 categorias e 10 tasks. **Rode-o antes do primeiro boot**, senão os endpoints retornam listas vazias. Gere uma chave com `python -c "import secrets; print(secrets.token_hex(32))"`. Todas as variáveis estão em [.env.example](.env.example): `SECRET_KEY` (obrigatória), `DATABASE_URL`, `APP_DEBUG`, `HOST`, `PORT`, `CORS_ORIGINS`, `TOKEN_MAX_AGE_SECONDS`, `LOG_LEVEL` e `EMAIL_*`.
+A aplicação sobe em `http://127.0.0.1:5000` (ajuste com `HOST`/`PORT`). O `seed.py` popula o banco SQLite (`instance/tasks.db`) com 3 usuários, 4 categorias e 10 tasks. **Rode-o antes do primeiro boot**, senão os endpoints retornam listas vazias. Gere uma chave com `python -c "import secrets; print(secrets.token_hex(32))"`. Todas as variáveis estão em [.env.example](.env.example): `SECRET_KEY` (obrigatória), `DATABASE_URL`, `APP_DEBUG`, `HOST`, `PORT`, `CORS_ORIGINS`, `TOKEN_MAX_AGE_SECONDS`, `LOG_LEVEL`.
 
 Usuários do seed: `joao@email.com` / `1234` (admin), `maria@email.com` / `abcd` (user) e `pedro@email.com` / `pass` (manager).
 

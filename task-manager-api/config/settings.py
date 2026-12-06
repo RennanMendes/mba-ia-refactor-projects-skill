@@ -41,10 +41,6 @@ class Settings:
     cors_origins: str
     token_max_age_seconds: int
     log_level: str
-    email_host: str
-    email_port: int
-    email_user: Optional[str]
-    email_password: Optional[str]
 
     def flask_config(self) -> dict:
         return {
@@ -63,7 +59,6 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
 
     try:
         port = int(env.get('PORT', '5000'))
-        email_port = int(env.get('EMAIL_PORT', '587'))
         token_max_age = int(env.get('TOKEN_MAX_AGE_SECONDS', '86400'))
     except ValueError as exc:
         raise ConfigError(f'Valor numérico inválido na configuração: {exc}') from exc
@@ -77,8 +72,4 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         cors_origins=env.get('CORS_ORIGINS', '*'),
         token_max_age_seconds=token_max_age,
         log_level=env.get('LOG_LEVEL', 'INFO').upper(),
-        email_host=env.get('EMAIL_HOST', 'smtp.gmail.com'),
-        email_port=email_port,
-        email_user=env.get('EMAIL_USER') or None,
-        email_password=env.get('EMAIL_PASSWORD') or None,
     )

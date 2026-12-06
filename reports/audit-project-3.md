@@ -103,3 +103,5 @@ Recommendation: Remover o código morto e usar o módulo `logging` (playbook: PB
 ================================
 Total: 15 findings
 ================================
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]
